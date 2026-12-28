@@ -108,4 +108,10 @@ class Phase2FoundationTest extends TestCase
         $this->assertTrue((bool) config('session.http_only'));
         $this->assertSame(15, config('platform.paystack_reservation_ttl_minutes'));
     }
+
+    public function test_database_connection_in_tests_is_postgresql(): void
+    {
+        $this->assertSame('pgsql', config('database.default'));
+        $this->assertSame('lick_and_bite_platform_test', config('database.connections.pgsql.database'));
+    }
 }
