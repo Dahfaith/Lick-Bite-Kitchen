@@ -11,3 +11,7 @@ Artisan::command('inspire', function () {
 Schedule::command('inventory:release-expired')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('dispatch:prune-locations --days=30')
+    ->dailyAt('03:00')
+    ->withoutOverlapping();

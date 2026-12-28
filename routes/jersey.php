@@ -26,8 +26,14 @@ Route::get('/payments/paystack/callback/{token}', [CheckoutController::class, 'p
 // Order Tracking & Authenticated Jersey Order History
 Route::get('/orders/track/{token}', [OrderTrackingController::class, 'trackByToken'])
     ->name('jersey.orders.track');
+Route::get('/orders/track/{token}/tracking', [OrderTrackingController::class, 'trackingByToken'])
+    ->middleware('throttle:30,1')
+    ->name('jersey.orders.track.live');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/orders', [OrderTrackingController::class, 'index'])->name('jersey.orders.index');
     Route::get('/orders/{order}', [OrderTrackingController::class, 'show'])->name('jersey.orders.show');
+    Route::get('/orders/{order}/tracking', [OrderTrackingController::class, 'trackingForOrder'])
+        ->middleware('throttle:30,1')
+        ->name('jersey.orders.tracking');
 });

@@ -1,11 +1,13 @@
 import { Head, Link } from '@inertiajs/react';
 import { CheckCircle2, Clock, MapPin, Receipt } from 'lucide-react';
+import { LiveRiderMap, type TrackingSnapshot } from '@/components/shared/live-rider-map';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 type TrackedOrder = {
     order_number: string;
+    tracking_token: string;
     branch: { name: string; city: string; phone: string | null } | null;
     customer_name: string;
     customer_phone: string;
@@ -33,7 +35,13 @@ type TrackedOrder = {
 const formatNgn = (amount: number) =>
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(amount);
 
-export default function JerseyTrack({ order }: { order: TrackedOrder }) {
+export default function JerseyTrack({
+    order,
+    tracking,
+}: {
+    order: TrackedOrder;
+    tracking: TrackingSnapshot;
+}) {
     return (
         <>
             <Head title={`Order ${order.order_number} — PITCH & THREAD`} />
@@ -55,6 +63,8 @@ export default function JerseyTrack({ order }: { order: TrackedOrder }) {
                         </Badge>
                     </div>
                 </div>
+
+                <LiveRiderMap trackingToken={order.tracking_token} initialTracking={tracking} />
 
                 <Card className="bg-white">
                     <CardHeader>

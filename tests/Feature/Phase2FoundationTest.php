@@ -48,8 +48,7 @@ class Phase2FoundationTest extends TestCase
         $jerseyDomain = config('platform.jersey_domain');
 
         $this->get("http://{$mainDomain}/rider")
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('rider/home'));
+            ->assertRedirect("http://{$mainDomain}/login");
 
         $this->get("http://{$jerseyDomain}/rider")
             ->assertNotFound();

@@ -3,17 +3,22 @@
 namespace App\Filament\Resources\JerseyOrders;
 
 use App\Enums\BusinessCode;
+use App\Enums\FulfillmentMethod;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Filament\Resources\JerseyOrders\Pages\ListJerseyOrders;
 use App\Models\Business;
 use App\Models\Order;
+use App\Models\Rider;
 use App\Models\User;
+use App\Services\Delivery\RiderAssignmentService;
 use App\Services\Jersey\InventoryService;
 use App\Services\Jersey\JerseyOrderService;
 use App\Services\Orders\OrderStatusService;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
@@ -129,6 +134,49 @@ class JerseyOrderResource extends Resource
                                 (string) $data['reason'],
                                 (bool) ($data['mark_refunded'] ?? false),
                             );
+                        }
+                    }),
+                Action::make('assign_rider')
+                    ->label('Assign Rider')
+                    ->color('info')
+                    ->visible(function (Order $record): bool {
+                        $user = Auth::user();
+
+                        return $user instanceof User
+                            && ($user->isSuperAdmin() || $user->can('delivery.assignments.manage'))
+                            && $record->fulfillment_method === FulfillmentMethod::Delivery
+                            && in_array($record->status, [
+                                OrderStatus::Confirmed,
+                                OrderStatus::Processing,
+                                OrderStatus::AssignedToRider,
+                            ], true);
+                    })
+                    ->form(fn (Order $record): array => [
+                        Select::make('rider_id')
+                            ->label('Available Branch Rider')
+                            ->options(fn (): array => Rider::query()
+                                ->with('user')
+                                ->where('is_active', true)
+                                ->where('is_available', true)
+                                ->where('branch_id', $record->branch_id)
+                                ->where(function (Builder $q) use ($record): void {
+                                    $q->whereNull('business_id')
+                                        ->orWhere('business_id', $record->business_id);
+                                })
+                                ->get()
+                                ->mapWithKeys(fn (Rider $r): array => [
+                                    $r->id => ($r->user->name ?? 'Rider #'.$r->id).' ('.$r->vehicle_type.')',
+                                ])
+                                ->all())
+                            ->required(),
+                        Textarea::make('notes')->maxLength(500),
+                    ])
+                    ->action(function (Order $record, array $data): void {
+                        $user = Auth::user();
+                        $rider = Rider::query()->whereKey((int) $data['rider_id'])->first();
+
+                        if ($user instanceof User && $rider !== null) {
+                            app(RiderAssignmentService::class)->assign($record, $rider, $user, $data['notes'] ?? null);
                         }
                     }),
                 Action::make('advance')

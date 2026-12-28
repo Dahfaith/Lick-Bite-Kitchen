@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Delivery\RiderLocationService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -64,11 +66,40 @@ class OrderTrackingController extends Controller
         return $this->renderTrackingPage($order);
     }
 
+    public function trackingByToken(string $token, RiderLocationService $locationService): JsonResponse
+    {
+        $jerseyId = Business::query()->where('code', BusinessCode::PitchAndThread->value)->value('id');
+
+        $order = Order::query()
+            ->where('guest_tracking_token', $token)
+            ->when($jerseyId !== null, fn ($q) => $q->where('business_id', $jerseyId))
+            ->firstOrFail();
+
+        return response()->json([
+            'order_status' => $order->status->value,
+            'order_status_label' => $order->status->label(),
+            'tracking' => $locationService->trackingSnapshot($order),
+        ]);
+    }
+
+    public function trackingForOrder(Order $order, RiderLocationService $locationService): JsonResponse
+    {
+        Gate::authorize('view', $order);
+
+        return response()->json([
+            'order_status' => $order->status->value,
+            'order_status_label' => $order->status->label(),
+            'tracking' => $locationService->trackingSnapshot($order),
+        ]);
+    }
+
     private function renderTrackingPage(Order $order): Response
     {
         $order->load(['branch:id,name,city,phone', 'deliveryZone:id,name,estimated_minutes', 'items', 'statusHistories']);
+        $tracking = app(RiderLocationService::class)->trackingSnapshot($order);
 
         return Inertia::render('jersey/track', [
+            'tracking' => $tracking,
             'order' => [
                 'order_number' => $order->order_number,
                 'tracking_token' => $order->guest_tracking_token,

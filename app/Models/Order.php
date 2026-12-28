@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DeliveryAssignmentStatus;
 use App\Enums\FulfillmentMethod;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
@@ -9,6 +10,7 @@ use App\Enums\PaymentStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -148,5 +150,23 @@ class Order extends Model
     public function inventoryReservations(): HasMany
     {
         return $this->hasMany(InventoryReservation::class);
+    }
+
+    /**
+     * @return HasMany<RiderAssignment, $this>
+     */
+    public function riderAssignments(): HasMany
+    {
+        return $this->hasMany(RiderAssignment::class)->latest('assigned_at');
+    }
+
+    /**
+     * @return HasOne<RiderAssignment, $this>
+     */
+    public function activeRiderAssignment(): HasOne
+    {
+        return $this->hasOne(RiderAssignment::class)
+            ->whereIn('status', DeliveryAssignmentStatus::activeValues())
+            ->latestOfMany('assigned_at');
     }
 }

@@ -34,10 +34,16 @@ Route::post('/reserve', [ReservationController::class, 'store'])
 // Order Tracking & Authenticated Order History
 Route::get('/orders/track/{token}', [OrderTrackingController::class, 'trackByToken'])
     ->name('kitchen.orders.track');
+Route::get('/orders/track/{token}/tracking', [OrderTrackingController::class, 'trackingByToken'])
+    ->middleware('throttle:30,1')
+    ->name('kitchen.orders.track.live');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/orders', [OrderTrackingController::class, 'index'])->name('kitchen.orders.index');
     Route::get('/orders/{order}', [OrderTrackingController::class, 'show'])->name('kitchen.orders.show');
+    Route::get('/orders/{order}/tracking', [OrderTrackingController::class, 'trackingForOrder'])
+        ->middleware('throttle:30,1')
+        ->name('kitchen.orders.tracking');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
