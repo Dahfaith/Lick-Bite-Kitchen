@@ -1,28 +1,26 @@
-# Production Deployment Guide — Lick & Bite Kitchen + PITCH & THREAD
+# Installation & Production Deployment Guide
 
 **Target Environment:** Linux VPS (Ubuntu 24.04 LTS recommended, 2 vCPU / 4 GB RAM minimum)  
-**Architecture:** Single Laravel 13 modular monolith serving both `YOUR_MAIN_DOMAIN` (Lick & Bite Kitchen, `/admin`, `/rider`) and `YOUR_JERSEY_SUBDOMAIN` (PITCH & THREAD) backed by PostgreSQL 16.
+**Architecture:** Single Laravel 13 application serving both `YOUR_MAIN_DOMAIN` (Lick & Bite Kitchen, `/admin`, `/rider`) and `YOUR_JERSEY_SUBDOMAIN` (PITCH & THREAD) backed by PostgreSQL 16.
 
-> **Important:** Do not hardcode a domain anywhere in application code. All hostnames are controlled exclusively via `.env`.
+> **Important:** Never hardcode a domain in application code. All hostnames are configured strictly through `.env`.
 
 ---
 
-## 1. Server Requirements
+## 1. Server & Runtime Requirements
 
 - **OS:** Ubuntu 24.04 LTS (or Debian 12)
-- **PHP:** 8.3, 8.4, or 8.5 (`php-fpm` + CLI) with required extensions:
+- **PHP:** 8.3, 8.4, or 8.5 (`php-fpm` + CLI) with extensions:
   `pdo_pgsql`, `pgsql`, `mbstring`, `openssl`, `fileinfo`, `curl`, `zip`, `bcmath`, `intl`, `xml`, `gd`
 - **Database:** PostgreSQL 16
-- **Web Server:** Nginx
-- **Process Manager:** Supervisor (queue workers)
-- **SSL:** Certbot (Let's Encrypt)
-- **Build Tools (for deploy/CI):** Composer 2.x, Node.js 22/24 LTS + npm
+- **Build Tools:** Composer 2.x, Node.js 22/24 LTS + npm
+- **Web Server & Process Management:** Nginx, Supervisor, Certbot (Let's Encrypt), Cron
 
 ---
 
-## 2. DNS Requirements (Once Domain Is Purchased)
+## 2. DNS Configuration (Once Domain Is Purchased)
 
-Create the following DNS records pointing to your VPS public IPv4 (and IPv6 if applicable):
+Point the following DNS records to your VPS public IP address:
 
 | Type | Host / Name | Target | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -32,14 +30,23 @@ Create the following DNS records pointing to your VPS public IPv4 (and IPv6 if a
 
 ---
 
-## 3. Production `.env` Configuration
+## 3. PostgreSQL 16 Database Creation
 
-Copy `.env.example` to `.env` on the server (`chmod 600 .env`) and set:
+```bash
+sudo -u postgres psql -c "CREATE USER lick_and_bite_app WITH PASSWORD '<STRONG_UNIQUE_PASSWORD>';"
+sudo -u postgres psql -c "CREATE DATABASE lick_and_bite_prod OWNER lick_and_bite_app ENCODING 'UTF8';"
+```
+
+---
+
+## 4. Production `.env` Configuration
+
+Copy `.env.example` to `.env` (`chmod 600 .env`) and populate real values on the server only (never commit `.env` to Git):
 
 ```dotenv
 APP_NAME="Lick & Bite Platform"
 APP_ENV=production
-APP_KEY=base64:... # generate with: php artisan key:generate
+APP_KEY=base64:... # generated via: php artisan key:generate
 APP_DEBUG=false
 APP_TIMEZONE=Africa/Lagos
 
@@ -83,110 +90,98 @@ PAYSTACK_RESERVATION_TTL_MINUTES=15
 OFFLINE_CONFIRMATION_DEADLINE_HOURS=24
 STALE_GPS_THRESHOLD_SECONDS=90
 
-PAYSTACK_PUBLIC_KEY=<LIVE_OR_TEST_PUBLIC_KEY>
-PAYSTACK_SECRET_KEY=<LIVE_OR_TEST_SECRET_KEY>
+PAYSTACK_PUBLIC_KEY=<PAYSTACK_PUBLIC_KEY>
+PAYSTACK_SECRET_KEY=<PAYSTACK_SECRET_KEY>
 PAYSTACK_BASE_URL=https://api.paystack.co
 ```
 
-> **Paystack Webhook URL:** Configure `https://YOUR_MAIN_DOMAIN/webhooks/paystack` in the Paystack Dashboard once SSL is active.
+> **Paystack Webhook URL:** Configure `https://YOUR_MAIN_DOMAIN/webhooks/paystack` in the Paystack Dashboard once HTTPS is active.
 
 ---
 
-## 4. Exact Initial Deployment Commands
+## 5. Initial Deployment Commands
 
 ```bash
-# 1. Clone repository into /var/www/lick-and-bite
 cd /var/www
 git clone https://github.com/Dahfaith/Lick-Bite-Kitchen.git lick-and-bite
 cd lick-and-bite
 
-# 2. Install backend & frontend dependencies
 composer install --no-dev --optimize-autoloader
 npm ci
 npm run build
 
-# 3. Prepare environment & key (edit .env first)
 cp .env.example .env
+# Edit .env with production values above before running key:generate & migrate
 php artisan key:generate
-
-# 4. Run database migrations & base seeders (roles, permissions, businesses, branches)
 php artisan migrate --force
 php artisan db:seed --force
 
-# 5. Link public storage and cache Laravel configuration
 php artisan storage:link
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 php artisan filament:optimize
 
-# 6. Permissions for Nginx / PHP-FPM (www-data)
 chown -R www-data:www-data storage bootstrap/cache
 chmod -R 775 storage bootstrap/cache
 ```
 
 ---
 
-## 5. Nginx, SSL, Queue Worker & Scheduler
+## 6. Nginx, SSL, Queue Workers & Laravel Scheduler
 
-1. Copy [deploy/nginx/platform.conf.example](file:///c:/Users/owner/Documents/Lick%20&%20Bite%20Kitchen/deploy/nginx/platform.conf.example) to `/etc/nginx/sites-available/lick-and-bite.conf`, replace `YOUR_MAIN_DOMAIN` and `YOUR_JERSEY_SUBDOMAIN`, enable it, and reload Nginx:
+1. **Nginx:** Copy [deploy/nginx/platform.conf.example](../deploy/nginx/platform.conf.example) to `/etc/nginx/sites-available/lick-and-bite.conf`, replace `YOUR_MAIN_DOMAIN`, `YOUR_JERSEY_SUBDOMAIN`, and the PHP-FPM socket path, then enable and reload:
    ```bash
    sudo ln -s /etc/nginx/sites-available/lick-and-bite.conf /etc/nginx/sites-enabled/
    sudo nginx -t && sudo systemctl reload nginx
    ```
-2. Issue HTTPS certificate covering both hostnames (required for browser GPS on `/rider` and secure cookies):
+2. **HTTPS / SSL (Certbot):** Issue one certificate covering both domains (mandatory for secure cookies and mobile browser GPS):
    ```bash
    sudo certbot --nginx -d YOUR_MAIN_DOMAIN -d jerseys.YOUR_MAIN_DOMAIN
    ```
-3. Configure Supervisor using [deploy/supervisor/laravel-worker.conf.example](file:///c:/Users/owner/Documents/Lick%20&%20Bite%20Kitchen/deploy/supervisor/laravel-worker.conf.example):
+3. **Queue Worker (Supervisor):** Copy [deploy/supervisor/laravel-worker.conf.example](../deploy/supervisor/laravel-worker.conf.example) to `/etc/supervisor/conf.d/lick-and-bite-worker.conf` and start:
    ```bash
-   sudo cp deploy/supervisor/laravel-worker.conf.example /etc/supervisor/conf.d/lick-and-bite-worker.conf
-   sudo supervisorctl reread && sudo supervisorctl update && sudo supervisorctl start lick-and-bite-worker:*
+   sudo supervisorctl reread
+   sudo supervisorctl update
+   sudo supervisorctl start lick-and-bite-worker:*
    ```
-4. Add Laravel scheduler cron entry for `www-data` (`sudo crontab -u www-data -e`):
+4. **Laravel Scheduler (Cron):** Add to `www-data` crontab (`sudo crontab -u www-data -e`):
    ```cron
    * * * * * cd /var/www/lick-and-bite && php artisan schedule:run >> /dev/null 2>&1
    ```
-   This runs `inventory:release-expired` every minute (15-min Paystack hold & offline deadline expiry) and `dispatch:prune-locations --days=30` daily at 03:00 WAT.
+   Scheduled jobs:
+   - `inventory:release-expired` — every minute (releases expired 15-min Paystack holds & overdue offline holds).
+   - `dispatch:prune-locations --days=30` — daily at 03:00 WAT (prunes GPS history older than 30 days).
 
 ---
 
-## 6. Database Backup & Restoration Strategy
+## 7. Backup, Restoration & Rollback Procedures
 
-### Automated Daily PostgreSQL Backup (Cron at 02:00 WAT)
+### Daily Automated PostgreSQL Backup (02:00 WAT, 14-Day Retention)
 ```bash
-mkdir -p /var/backups/postgresql
-chmod 700 /var/backups/postgresql
+sudo mkdir -p /var/backups/postgresql && sudo chmod 700 /var/backups/postgresql
 ```
-Cron entry (`/etc/cron.d/lick-and-bite-pg-backup`):
+Add `/etc/cron.d/lick-and-bite-pg-backup`:
 ```cron
 0 2 * * * postgres pg_dump -Fc --no-owner lick_and_bite_prod > /var/backups/postgresql/lick_and_bite_$(date +\%Y\%m\%d_\%H\%M).dump && find /var/backups/postgresql -name "*.dump" -mtime +14 -delete
 ```
 
-### Verified Restoration Procedure
+### Database Restoration
 ```bash
-# 1. Put application in maintenance mode
-php artisan down
-
-# 2. Restore into a clean target database
+cd /var/www/lick-and-bite && php artisan down
 sudo -u postgres dropdb --if-exists lick_and_bite_prod_restore
 sudo -u postgres createdb -O lick_and_bite_app lick_and_bite_prod_restore
 sudo -u postgres pg_restore -d lick_and_bite_prod_restore --no-owner /var/backups/postgresql/<BACKUP_FILE>.dump
-
-# 3. Verify row counts, swap DB name (or update DB_DATABASE), and bring app back up
+# Verify restored data before swapping DB_DATABASE or renaming databases
 php artisan up
 ```
 
----
-
-## 7. Release Update & Rollback Procedure
-
-### Standard Release Update
+### Application Release Update & Rollback
 ```bash
+# Release Update
 cd /var/www/lick-and-bite
 php artisan down --retry=30
-git fetch origin main
-git checkout <RELEASE_COMMIT_OR_TAG>
+git fetch origin main && git checkout <RELEASE_COMMIT_OR_TAG>
 composer install --no-dev --optimize-autoloader
 npm ci && npm run build
 php artisan migrate --force
@@ -194,16 +189,13 @@ php artisan optimize:clear
 php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan filament:optimize
 sudo supervisorctl restart lick-and-bite-worker:*
 php artisan up
-```
 
-### Rollback Procedure
-```bash
+# Rollback to Previous Known-Good Commit
 cd /var/www/lick-and-bite
 php artisan down --retry=30
 git checkout <PREVIOUS_KNOWN_GOOD_COMMIT>
 composer install --no-dev --optimize-autoloader
 npm ci && npm run build
-# Only roll back migrations if a schema change in the failed release must be reverted (restore pg_dump backup if destructive)
 php artisan optimize:clear
 php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan filament:optimize
 sudo supervisorctl restart lick-and-bite-worker:*
