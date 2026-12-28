@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Branches\Schemas;
 
+use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
@@ -47,6 +48,15 @@ class BranchForm
                             ->default(true),
                     ])
                     ->columns(2),
+
+                Section::make('Operating Hours (JSON)')
+                    ->description('Configure branch-specific opening and closing hours per weekday (monday..sunday).')
+                    ->schema([
+                        KeyValue::make('operating_hours')
+                            ->keyLabel('Weekday (e.g. monday)')
+                            ->valueLabel('Hours JSON (e.g. {"open":"09:00","close":"21:00"})')
+                            ->columnSpanFull(),
+                    ]),
             ]);
     }
 }

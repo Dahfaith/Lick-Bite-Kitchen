@@ -1,4 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
+import { CalendarDays, ShoppingBag, UtensilsCrossed } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { Button } from '@/components/ui/button';
 
@@ -11,7 +12,7 @@ export default function KitchenLayout({ children }: PropsWithChildren) {
             className="min-h-screen bg-[var(--brand-surface)] text-[var(--brand-primary)]"
         >
             <header className="sticky top-0 z-40 border-b border-[var(--brand-border)] bg-[var(--brand-accent)]/95 backdrop-blur">
-                <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+                <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
                     <Link href="/" className="flex items-center gap-3">
                         <img
                             src="/images/lick-and-bite-logo.jpg"
@@ -28,15 +29,61 @@ export default function KitchenLayout({ children }: PropsWithChildren) {
                         </div>
                     </Link>
 
+                    <nav className="flex items-center gap-1 sm:gap-2">
+                        <Button
+                            asChild
+                            variant="ghost"
+                            size="sm"
+                            className="text-[var(--brand-primary)] hover:bg-[var(--brand-primary)]/10"
+                        >
+                            <Link href="/menu">
+                                <UtensilsCrossed className="mr-1.5 h-4 w-4" />
+                                Menu
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            variant="ghost"
+                            size="sm"
+                            className="text-[var(--brand-primary)] hover:bg-[var(--brand-primary)]/10"
+                        >
+                            <Link href="/reserve">
+                                <CalendarDays className="mr-1.5 h-4 w-4" />
+                                Reserve
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            variant="ghost"
+                            size="sm"
+                            className="text-[var(--brand-primary)] hover:bg-[var(--brand-primary)]/10"
+                        >
+                            <Link href="/checkout">
+                                <ShoppingBag className="mr-1.5 h-4 w-4" />
+                                Checkout
+                            </Link>
+                        </Button>
+                    </nav>
+
                     <div className="flex items-center gap-2">
                         {auth.user ? (
-                            <Button
-                                asChild
-                                size="sm"
-                                className="bg-[var(--brand-primary)] text-[var(--brand-primary-foreground)] hover:opacity-90"
-                            >
-                                <Link href="/dashboard">My Account</Link>
-                            </Button>
+                            <>
+                                <Button
+                                    asChild
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-[var(--brand-primary)] hover:bg-[var(--brand-primary)]/10"
+                                >
+                                    <Link href="/orders">Orders</Link>
+                                </Button>
+                                <Button
+                                    asChild
+                                    size="sm"
+                                    className="bg-[var(--brand-primary)] text-[var(--brand-primary-foreground)] hover:opacity-90"
+                                >
+                                    <Link href="/settings/addresses">Account</Link>
+                                </Button>
+                            </>
                         ) : (
                             <>
                                 <Button
@@ -60,7 +107,7 @@ export default function KitchenLayout({ children }: PropsWithChildren) {
                 </div>
             </header>
 
-            <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">{children}</main>
+            <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
 
             <footer className="mt-16 border-t border-[var(--brand-border)] bg-[var(--brand-surface-muted)] py-6 text-center text-xs text-[var(--brand-primary)]/75">
                 &copy; {new Date().getFullYear()} Lick &amp; Bite Kitchen &middot; Osogbo &amp; Ilesha
