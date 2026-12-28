@@ -1,0 +1,13 @@
+/*
+ * Lick & Bite Kitchen — Official Brand Design Tokens
+ * Derived from the official Lick & Bite Kitchen logo (Golden Yellow + Rich Espresso Brown).
+ */
+[data-brand='kitchen'] {
+    --brand-primary: #3b0d0c;
+    --brand-primary-foreground: #fff9e6;
+    --brand-accent: #ffe100;
+    --brand-accent-foreground: #3b0d0c;
+    --brand-surface: #fffdf5;
+    --brand-surface-muted: #fef6d8;
+    --brand-border: #ead79c;
+}
