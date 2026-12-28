@@ -3,9 +3,11 @@
 namespace App\Services\Orders;
 
 use App\Models\Branch;
+use App\Models\BranchInventory;
 use App\Models\Business;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\JerseyVariation;
 use App\Models\MenuItem;
 use App\Models\User;
 use App\Services\Restaurant\MenuAvailabilityService;
@@ -98,6 +100,123 @@ class CartService
                 'notes' => $notes,
             ]);
         });
+    }
+
+    public function addJerseyVariation(Cart $cart, JerseyVariation $variation, Branch $branch, int $quantity = 1): CartItem
+    {
+        $variation->loadMissing('product');
+
+        if (! $variation->is_active || $variation->product === null || ! $variation->product->is_active) {
+            throw ValidationException::withMessages([
+                'jersey_variation_id' => 'This jersey variation is no longer available.',
+            ]);
+        }
+
+        $inventory = BranchInventory::query()
+            ->where('branch_id', $branch->id)
+            ->where('jersey_variation_id', $variation->id)
+            ->first();
+
+        $available = $inventory instanceof BranchInventory ? $inventory->availableQuantity() : 0;
+
+        return DB::transaction(function () use ($cart, $variation, $branch, $quantity, $available): CartItem {
+            $existing = CartItem::query()
+                ->where('cart_id', $cart->id)
+                ->where('itemable_type', JerseyVariation::class)
+                ->where('itemable_id', $variation->id)
+                ->lockForUpdate()
+                ->first();
+
+            $newQty = ($existing !== null ? $existing->quantity : 0) + $quantity;
+
+            if ($newQty > $available) {
+                throw ValidationException::withMessages([
+                    'quantity' => $available > 0
+                        ? "Only {$available} unit(s) available in {$branch->name}."
+                        : "Out of stock in {$branch->name}.",
+                ]);
+            }
+
+            if ($existing !== null) {
+                $existing->update([
+                    'quantity' => $newQty,
+                    'unit_price_snapshot' => $variation->effectivePrice(),
+                ]);
+
+                return $existing->fresh() ?? $existing;
+            }
+
+            return CartItem::query()->create([
+                'cart_id' => $cart->id,
+                'itemable_type' => JerseyVariation::class,
+                'itemable_id' => $variation->id,
+                'quantity' => $quantity,
+                'unit_price_snapshot' => $variation->effectivePrice(),
+            ]);
+        });
+    }
+
+    /**
+     * Format jersey cart items and live subtotal for PITCH & THREAD storefront.
+     *
+     * @return array{id: int|null, branch_id: int, item_count: int, subtotal: float, items: list<array<string, mixed>>}
+     */
+    public function jerseySummary(?Cart $cart, Branch $branch): array
+    {
+        if ($cart === null) {
+            return [
+                'id' => null,
+                'branch_id' => $branch->id,
+                'item_count' => 0,
+                'subtotal' => 0.0,
+                'items' => [],
+            ];
+        }
+
+        $cart->load('items.itemable');
+        $subtotal = 0.0;
+        $itemCount = 0;
+        $formatted = [];
+
+        foreach ($cart->items as $cartItem) {
+            $variation = $cartItem->itemable;
+            if (! $variation instanceof JerseyVariation) {
+                continue;
+            }
+
+            $variation->loadMissing('product.images');
+            $inventory = BranchInventory::query()
+                ->where('branch_id', $branch->id)
+                ->where('jersey_variation_id', $variation->id)
+                ->first();
+
+            $available = $inventory instanceof BranchInventory ? $inventory->availableQuantity() : 0;
+            $unitPrice = $variation->effectivePrice();
+            $lineTotal = round($unitPrice * $cartItem->quantity, 2);
+            $subtotal += $lineTotal;
+            $itemCount += $cartItem->quantity;
+
+            $formatted[] = [
+                'id' => $cartItem->id,
+                'jersey_variation_id' => $variation->id,
+                'sku' => $variation->sku,
+                'name' => $variation->product !== null ? $variation->product->name : 'Jersey',
+                'variation_label' => $variation->displayLabel(),
+                'image_path' => $variation->product?->images->first()?->image_path,
+                'quantity' => $cartItem->quantity,
+                'unit_price' => $unitPrice,
+                'line_total' => $lineTotal,
+                'available_stock' => $available,
+            ];
+        }
+
+        return [
+            'id' => $cart->id,
+            'branch_id' => $branch->id,
+            'item_count' => $itemCount,
+            'subtotal' => round($subtotal, 2),
+            'items' => $formatted,
+        ];
     }
 
     public function updateQuantity(Cart $cart, CartItem $cartItem, int $quantity): void

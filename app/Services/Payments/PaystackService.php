@@ -2,11 +2,14 @@
 
 namespace App\Services\Payments;
 
+use App\Enums\BusinessCode;
+use App\Enums\InventoryReservationStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
+use App\Services\Jersey\InventoryService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -14,6 +17,8 @@ use RuntimeException;
 
 class PaystackService
 {
+    public function __construct(private readonly InventoryService $inventoryService) {}
+
     /**
      * Initialize a Paystack transaction server-side using database-computed order totals.
      *
@@ -148,13 +153,17 @@ class PaystackService
 
     /**
      * Idempotently settle a verified Paystack payment using PostgreSQL row locking
-     * and canonical PaymentStatus::Paid.
+     * and canonical PaymentStatus::Paid. Handles both restaurant orders and jersey
+     * inventory conversion / late-payment requires_attention workflow.
      *
      * @param  array<string, mixed>  $gatewayData
      */
     protected function settleVerifiedTransaction(string $reference, array $gatewayData, bool $isWebhook): Payment
     {
-        return DB::transaction(function () use ($reference, $gatewayData, $isWebhook): Payment {
+        $attentionOrder = null;
+        $attentionReason = null;
+
+        $settled = DB::transaction(function () use ($reference, $gatewayData, $isWebhook, &$attentionOrder, &$attentionReason): Payment {
             /** @var Payment $payment */
             $payment = Payment::query()
                 ->where('reference', $reference)
@@ -182,13 +191,21 @@ class PaystackService
                     'webhook_received_at' => $isWebhook ? now() : $payment->webhook_received_at,
                 ]);
 
-                $payment->order()->update([
-                    'payment_status' => PaymentStatus::Failed->value,
-                ]);
+                /** @var Order $failedOrder */
+                $failedOrder = Order::query()->whereKey($payment->order_id)->lockForUpdate()->firstOrFail();
+                $failedOrder->update(['payment_status' => PaymentStatus::Failed]);
+
+                $this->inventoryService->releaseReservations(
+                    $failedOrder,
+                    InventoryReservationStatus::Released,
+                    null,
+                    'Released reservation due to failed/mismatched Paystack payment.',
+                );
 
                 return $payment->fresh() ?? $payment;
             }
 
+            // Verified payment: always record canonical PaymentStatus::Paid
             $payment->update([
                 'status' => PaymentStatus::Paid,
                 'provider_reference' => isset($gatewayData['id']) ? (string) $gatewayData['id'] : $payment->provider_reference,
@@ -198,9 +215,73 @@ class PaystackService
             ]);
 
             /** @var Order $order */
-            $order = Order::query()->whereKey($payment->order_id)->lockForUpdate()->firstOrFail();
-
+            $order = Order::query()->with('business')->whereKey($payment->order_id)->lockForUpdate()->firstOrFail();
             $fromStatus = $order->status;
+
+            if ($order->business?->code === BusinessCode::PitchAndThread) {
+                $converted = $this->inventoryService->convertReservationsToSale(
+                    $order,
+                    null,
+                    'Paystack payment verified and stock deducted.',
+                );
+
+                if ($converted) {
+                    $order->update([
+                        'payment_status' => PaymentStatus::Paid,
+                        'status' => OrderStatus::Confirmed,
+                        'confirmed_at' => now(),
+                    ]);
+
+                    OrderStatusHistory::query()->create([
+                        'order_id' => $order->id,
+                        'from_status' => $fromStatus,
+                        'to_status' => OrderStatus::Confirmed,
+                        'changed_by_user_id' => null,
+                        'notes' => 'Paystack payment verified; reserved jersey stock deducted.',
+                        'created_at' => now(),
+                    ]);
+                } elseif ($this->inventoryService->attemptLatePaymentFulfillment($order)) {
+                    $order->update([
+                        'payment_status' => PaymentStatus::Paid,
+                        'status' => OrderStatus::Confirmed,
+                        'confirmed_at' => now(),
+                        'cancelled_at' => null,
+                        'cancellation_reason' => null,
+                    ]);
+
+                    OrderStatusHistory::query()->create([
+                        'order_id' => $order->id,
+                        'from_status' => $fromStatus,
+                        'to_status' => OrderStatus::Confirmed,
+                        'changed_by_user_id' => null,
+                        'notes' => 'Late Paystack payment verified after hold expiry; fulfilled from available stock.',
+                        'created_at' => now(),
+                    ]);
+                } else {
+                    $attentionReason = 'Paystack confirmed payment after the 15-minute stock reservation expired and requested stock is no longer available at this branch.';
+
+                    $order->update([
+                        'payment_status' => PaymentStatus::Paid,
+                        'status' => OrderStatus::RequiresAttention,
+                        'cancelled_at' => null,
+                    ]);
+
+                    OrderStatusHistory::query()->create([
+                        'order_id' => $order->id,
+                        'from_status' => $fromStatus,
+                        'to_status' => OrderStatus::RequiresAttention,
+                        'changed_by_user_id' => null,
+                        'notes' => $attentionReason,
+                        'created_at' => now(),
+                    ]);
+
+                    $attentionOrder = $order->fresh();
+                }
+
+                return $payment->fresh(['order']) ?? $payment;
+            }
+
+            // Lick & Bite Kitchen order settlement
             $orderUpdates = [
                 'payment_status' => PaymentStatus::Paid,
             ];
@@ -225,5 +306,11 @@ class PaystackService
 
             return $payment->fresh(['order']) ?? $payment;
         });
+
+        if ($attentionOrder instanceof Order && is_string($attentionReason)) {
+            $this->inventoryService->notifyAdminsOfAttentionOrder($attentionOrder, $attentionReason);
+        }
+
+        return $settled;
     }
 }
