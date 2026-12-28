@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Account\CustomerAddressController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 /* @chisel-password-confirmation */
@@ -12,6 +13,12 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
+
+    Route::get('settings/addresses', [CustomerAddressController::class, 'index'])->name('addresses.index');
+    Route::post('settings/addresses', [CustomerAddressController::class, 'store'])->name('addresses.store');
+    Route::patch('settings/addresses/{address}', [CustomerAddressController::class, 'update'])->name('addresses.update');
+    Route::patch('settings/addresses/{address}/default', [CustomerAddressController::class, 'setDefault'])->name('addresses.default');
+    Route::delete('settings/addresses/{address}', [CustomerAddressController::class, 'destroy'])->name('addresses.destroy');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {

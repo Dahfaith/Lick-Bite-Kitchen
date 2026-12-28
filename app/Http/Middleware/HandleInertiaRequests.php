@@ -3,6 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Enums\BusinessCode;
+use App\Models\Branch;
+use App\Models\Business;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -38,6 +40,9 @@ class HandleInertiaRequests extends Middleware
     {
         /** @var BusinessCode $businessCode */
         $businessCode = $request->attributes->get('business_code', BusinessCode::LickAndBite);
+
+        /** @var Business|null $business */
+        $business = $request->attributes->get('business');
         $scheme = (string) config('platform.scheme', 'http');
 
         return [
@@ -45,11 +50,24 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'brand' => [
                 'code' => $businessCode->value,
-                'name' => $businessCode->displayName(),
-                'tagline' => $businessCode->tagline(),
+                'name' => $business !== null ? $business->name : $businessCode->displayName(),
+                'tagline' => ($business !== null && $business->tagline !== null) ? $business->tagline : $businessCode->tagline(),
                 'theme' => $businessCode->themeAttribute(),
                 'mainUrl' => sprintf('%s://%s', $scheme, config('platform.main_domain')),
                 'jerseyUrl' => sprintf('%s://%s', $scheme, config('platform.jersey_domain')),
+                'branches' => $business
+                    ? $business->branches->map(fn (Branch $branch): array => [
+                        'id' => $branch->id,
+                        'name' => $branch->name,
+                        'slug' => $branch->slug,
+                        'city' => $branch->city,
+                    ])->values()->all()
+                    : [],
+                'paymentMethods' => [
+                    'paystack' => $business ? (bool) $business->allow_paystack : true,
+                    'payOnDelivery' => $business ? (bool) $business->allow_pay_on_delivery : false,
+                    'payOnPickup' => $business ? (bool) $business->allow_pay_on_pickup : false,
+                ],
             ],
             'auth' => [
                 'user' => $request->user(),
