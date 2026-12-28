@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ReportExportController;
 use App\Http\Controllers\Kitchen\CartController;
 use App\Http\Controllers\Kitchen\CheckoutController;
 use App\Http\Controllers\Kitchen\MenuController;
@@ -49,6 +50,10 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
 });
+
+// Admin Scoped CSV Report Exports (enforces reports.view + branch/business isolation)
+Route::middleware(['auth'])->get('/admin/reports/export/{type}', ReportExportController::class)
+    ->name('admin.reports.export');
 
 // Paystack Webhook (CSRF-exempt in bootstrap/app.php, verified via HMAC-SHA512)
 Route::post('/webhooks/paystack', PaystackWebhookController::class)
